@@ -305,7 +305,7 @@ textarea:focus, input.metin-giris:focus { border-color: rgba(176, 107, 255, 0.65
 import {
   ref, push, set, remove, onValue, query, limitToLast, serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
-import { db } from '../firebase-init.js';
+import { app, db } from '../firebase-init.js';
 
 // Yanıtlarında "GELİŞTİRİCİ" rozeti çıkacak hesapların uid'leri.
 // Kendi uid'ini öğrenmek için siteye gir ve konsola şunu yaz:
@@ -618,15 +618,18 @@ $('puanYildizlar').addEventListener('click', async e => {
 });
 
 // ═══ Canlı veri ═══
+let listeCanli = false, puanCanli = false;   // canlı bağlantıdan yanıt geldi mi
 onValue(query(ref(db, 'sikayetler'), limitToLast(EN_FAZLA)), anlik => {
   const gelen = [];
   anlik.forEach(c => { gelen.push(Object.assign({ id: c.key }, c.val())); });
   gelen.reverse();                       // push anahtarları kronolojik → en yeni başa
   sikayetler = gelen;
+  listeCanli = true;
   listeHali = 'hazir';
   listeyiCiz();
 }, hata => {
   console.warn('[sikayet] liste okunamadı', hata);
+  listeCanli = true;
   listeHali = 'hata';
   listeHatasi = hataMetni(hata, 'Yazılanlar şu an okunamadı. Biraz sonra tekrar dene.');
   listeyiCiz();
@@ -634,14 +637,62 @@ onValue(query(ref(db, 'sikayetler'), limitToLast(EN_FAZLA)), anlik => {
 
 onValue(ref(db, 'puanlar'), anlik => {
   puanlar = anlik.val() || {};
+  puanCanli = true;
   puanHali = 'hazir';
   puanCiz();
 }, hata => {
   console.warn('[sikayet] puanlar okunamadı', hata);
+  puanCanli = true;
   puanHali = 'hata';
   puanHatasi = hataMetni(hata, 'Puanlar şu an okunamıyor.');
   puanCiz();
 });
+
+// ─── Yedek yol ───
+// Canlı bağlantı (WebSocket ya da oturum yenileme) bazı tarayıcılarda hata
+// vermeden takılıyor; onValue hiç çağrılmıyor ve sayfa "Yükleniyor…"da kalıyor.
+// Veriler herkese açık olduğu için o durumda düz HTTP ile okuyoruz.
+async function httpOku(yol) {
+  const kontrol = new AbortController();
+  const sayac = setTimeout(() => kontrol.abort(), 10000);
+  try {
+    const y = await fetch(app.options.databaseURL + '/' + yol, { cache: 'no-store', signal: kontrol.signal });
+    if (!y.ok) throw new Error('HTTP ' + y.status);
+    return (await y.json()) || {};
+  } finally {
+    clearTimeout(sayac);
+  }
+}
+
+async function yedekOku() {
+  await Promise.all([
+    listeCanli ? null : httpOku('sikayetler.json?orderBy=%22$key%22&limitToLast=' + EN_FAZLA).then(veri => {
+      if (listeCanli) return;
+      sikayetler = Object.keys(veri).sort().reverse().map(k => Object.assign({ id: k }, veri[k]));
+      listeHali = 'hazir';
+      listeyiCiz();
+    }).catch(err => {
+      console.warn('[sikayet] yedek okuma olmadı', err);
+      if (listeCanli || listeHali === 'hazir') return;
+      listeHali = 'hata';
+      listeHatasi = 'Yazılanlara ulaşılamadı. İnternetini ya da reklam engelleyicini kontrol et.';
+      listeyiCiz();
+    }),
+    puanCanli ? null : httpOku('puanlar.json').then(veri => {
+      if (puanCanli) return;
+      puanlar = veri;
+      puanHali = 'hazir';
+      puanCiz();
+    }).catch(() => {
+      if (puanCanli || puanHali === 'hazir') return;
+      puanHali = 'hata';
+      puanHatasi = 'Puanlar şu an okunamıyor.';
+      puanCiz();
+    })
+  ]);
+  if (!listeCanli || !puanCanli) setTimeout(yedekOku, 15000);
+}
+setTimeout(() => { if (!listeCanli || !puanCanli) yedekOku(); }, 4000);
 
 // ═══ Hesap ═══
 // Giriş yapılınca isim kutusu gizlenir, nickname kullanılır.
