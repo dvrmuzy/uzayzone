@@ -101,6 +101,7 @@ textarea:focus, input.metin-giris:focus { border-color: rgba(176, 107, 255, 0.65
 .kimlik-notu b { color: #7df9ff; }
 
 .durum { min-height: 1.4em; font-size: 0.82rem; margin-top: 10px; color: #9d97ba; }
+.kart-durum:empty { display: none; }
 .durum.hata { color: #ff8fa8; }
 .durum.iyi  { color: #7dffb0; }
 
@@ -322,6 +323,9 @@ const kacisla = s => String(s == null ? '' : s).replace(/[&<>"']/g,
 let ben = null;          // { uid, nick, coin } | null
 let sikayetler = [];     // en yeniden eskiye
 let puanlar = {};        // uid → 1..6
+let listeHali = 'bekliyor';   // 'bekliyor' | 'hazir' | 'hata'
+let puanHali  = 'bekliyor';
+let listeHatasi = '', puanHatasi = '';
 let acikYanit = null;    // { id, metin } — açık yanıt kutusu yeniden çizimde kaybolmasın
 
 // ─── Yardımcılar ───
@@ -347,15 +351,22 @@ function durumYaz(el, metin, sinif) {
   if (sinif) el.classList.add(sinif);
 }
 
-// Yazma hataları: PERMISSION_DENIED "biraz sonra dene" değil, ayar hatasıdır —
+// Okuma/yazma hataları: PERMISSION_DENIED "biraz sonra dene" değil, ayar hatasıdır —
 // Firebase konsoluna firebase-rules.json yapıştırılmamış demektir. Genel bir
 // mesajın altında kaybolursa saatlerce yanlış yerde aranır.
-function yazmaHatasi(err, temel) {
+function hataMetni(err, temel) {
   const kod = String((err && (err.code || err.message)) || '');
   if (kod.toUpperCase().includes('PERMISSION_DENIED')) {
     return 'Sunucu izin vermedi — veritabanı kuralları güncel değil.';
   }
   return temel;
+}
+
+// Yazma sırasında liste yeniden çizilir ve eski kart elemanı sayfadan kopar;
+// mesaj görünsün diye kartı her seferinde yeniden buluyoruz.
+function kartDurumu(id, sinif) {
+  const kart = $('liste').querySelector('[data-id="' + id + '"]');
+  return kart && kart.querySelector(sinif || '.kart-durum');
 }
 
 // Giriş gerektiren her eylem buradan geçer
@@ -400,10 +411,22 @@ function yanitlariCiz(s) {
 
 function listeyiCiz() {
   const kutu = $('liste');
+  // Hesap bilgisi veriden önce gelebilir; okunamayan liste "boş" görünmesin
+  if (listeHali !== 'hazir') {
+    kutu.innerHTML = listeHali === 'hata'
+      ? '<p class="bos">' + listeHatasi + '</p>'
+      : '<p class="yukleniyor">Yükleniyor…</p>';
+    return;
+  }
   if (!sikayetler.length) {
     kutu.innerHTML = '<p class="bos">Henüz kimse bir şey yazmamış.<br>İlk sözü sen söyle 🚀</p>';
     return;
   }
+
+  // Yeniden çizim, yazmakta olan kişinin imlecini kaybettirmesin
+  const eskiAlan = kutu.querySelector('.yanit-metin');
+  const odakli = !!eskiAlan && document.activeElement === eskiAlan;
+  const secim = odakli ? [eskiAlan.selectionStart, eskiAlan.selectionEnd] : null;
 
   kutu.innerHTML = sikayetler.map(s => {
     const oy = oyOzeti(s);
@@ -420,6 +443,7 @@ function listeyiCiz() {
         '<button type="button" class="eylem olumsuz' + (oy.benim === -1 ? ' secili' : '') + '" data-oy="-1">👎 <span>' + oy.olumsuz + '</span></button>' +
         '<button type="button" class="eylem" data-yanit="ac">💬 Yanıt ver</button>' +
       '</div>' +
+      '<p class="durum kart-durum" role="status"></p>' +
       yanitlariCiz(s) +
       (acik ?
         '<div class="yanit-kutu">' +
@@ -433,13 +457,16 @@ function listeyiCiz() {
     '</article>';
   }).join('');
 
-  // Açık yanıt kutusunun yazılmış metnini geri koy ve odağı ver
+  // Açık yanıt kutusunun yazılmış metnini geri koy; odağı yalnızca zaten oradaysa koru
   if (acikYanit) {
     const kart = kutu.querySelector('[data-id="' + acikYanit.id + '"]');
     const alan = kart && kart.querySelector('.yanit-metin');
     if (alan) {
       alan.value = acikYanit.metin || '';
-      alan.focus();
+      if (odakli) {
+        alan.focus({ preventScroll: true });
+        alan.setSelectionRange(secim[0], secim[1]);
+      }
       alan.addEventListener('input', () => { acikYanit.metin = alan.value; });
     }
   }
@@ -452,7 +479,7 @@ $('liste').addEventListener('click', async e => {
 
   const oyBtn = e.target.closest('[data-oy]');
   if (oyBtn) {
-    if (!girisGerek($('sikayetDurum'))) return;
+    if (!girisGerek(kartDurumu(id))) return;
     const deger = Number(oyBtn.dataset.oy);
     const s = sikayetler.find(x => x.id === id);
     const mevcut = (s && s.oylar && s.oylar[ben.uid]) || 0;
@@ -463,7 +490,7 @@ $('liste').addEventListener('click', async e => {
       else await set(yol, deger);
     } catch (err) {
       console.warn('[sikayet] oy yazılamadı', err);
-      durumYaz($('sikayetDurum'), yazmaHatasi(err, 'Oyun kaydedilemedi, tekrar dene.'), 'hata');
+      durumYaz(kartDurumu(id), hataMetni(err, 'Oyun kaydedilemedi, tekrar dene.'), 'hata');
     }
     return;
   }
@@ -473,9 +500,11 @@ $('liste').addEventListener('click', async e => {
   const eylem = yanitBtn.dataset.yanit;
 
   if (eylem === 'ac') {
-    if (!girisGerek($('sikayetDurum'))) return;
-    acikYanit = { id, metin: '' };
+    if (!girisGerek(kartDurumu(id))) return;
+    if (!acikYanit || acikYanit.id !== id) acikYanit = { id, metin: '' };
     listeyiCiz();
+    const yeniAlan = kartDurumu(id, '.yanit-metin');
+    if (yeniAlan) yeniAlan.focus();
     return;
   }
   if (eylem === 'kapat') { acikYanit = null; listeyiCiz(); return; }
@@ -497,7 +526,7 @@ $('liste').addEventListener('click', async e => {
   } catch (err) {
     console.warn('[sikayet] yanıt yazılamadı', err);
     yanitBtn.disabled = false;
-    durumYaz(durumEl, yazmaHatasi(err, 'Yanıt gönderilemedi, tekrar dene.'), 'hata');
+    durumYaz(kartDurumu(id, '.yanit-durum'), hataMetni(err, 'Yanıt gönderilemedi, tekrar dene.'), 'hata');
   }
 });
 
@@ -526,7 +555,7 @@ $('sikayetGonder').addEventListener('click', async () => {
     if (window.gtag) gtag('event', 'sikayet_gonder');
   } catch (err) {
     console.warn('[sikayet] yazılamadı', err);
-    durumYaz(durumEl, yazmaHatasi(err, 'Gönderilemedi, biraz sonra tekrar dene.'), 'hata');
+    durumYaz(durumEl, hataMetni(err, 'Gönderilemedi, biraz sonra tekrar dene.'), 'hata');
   } finally {
     buton.disabled = false;
   }
@@ -547,6 +576,10 @@ function yildizlariBoya(adet) {
 }
 
 function puanCiz() {
+  if (puanHali !== 'hazir') {
+    $('puanOzet').textContent = puanHali === 'hata' ? puanHatasi : 'Yükleniyor…';
+    return;
+  }
   const degerler = Object.keys(puanlar).map(k => puanlar[k]).filter(v => typeof v === 'number');
   const benimPuan = (ben && puanlar[ben.uid]) || 0;
   yildizlariBoya(benimPuan);
@@ -580,7 +613,7 @@ $('puanYildizlar').addEventListener('click', async e => {
     durumYaz($('puanDurum'), 'Puanın kaydedildi, teşekkürler!', 'iyi');
   } catch (err) {
     console.warn('[sikayet] puan yazılamadı', err);
-    durumYaz($('puanDurum'), yazmaHatasi(err, 'Puan kaydedilemedi, tekrar dene.'), 'hata');
+    durumYaz($('puanDurum'), hataMetni(err, 'Puan kaydedilemedi, tekrar dene.'), 'hata');
   }
 });
 
@@ -590,18 +623,24 @@ onValue(query(ref(db, 'sikayetler'), limitToLast(EN_FAZLA)), anlik => {
   anlik.forEach(c => { gelen.push(Object.assign({ id: c.key }, c.val())); });
   gelen.reverse();                       // push anahtarları kronolojik → en yeni başa
   sikayetler = gelen;
+  listeHali = 'hazir';
   listeyiCiz();
 }, hata => {
   console.warn('[sikayet] liste okunamadı', hata);
-  $('liste').innerHTML = '<p class="bos">Şikayetler şu an okunamadı.<br>Biraz sonra tekrar dene.</p>';
+  listeHali = 'hata';
+  listeHatasi = hataMetni(hata, 'Yazılanlar şu an okunamadı. Biraz sonra tekrar dene.');
+  listeyiCiz();
 });
 
 onValue(ref(db, 'puanlar'), anlik => {
   puanlar = anlik.val() || {};
+  puanHali = 'hazir';
   puanCiz();
 }, hata => {
   console.warn('[sikayet] puanlar okunamadı', hata);
-  $('puanOzet').textContent = 'Puanlar şu an okunamıyor.';
+  puanHali = 'hata';
+  puanHatasi = hataMetni(hata, 'Puanlar şu an okunamıyor.');
+  puanCiz();
 });
 
 // ═══ Hesap ═══
