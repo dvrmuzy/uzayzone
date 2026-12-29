@@ -1,2 +1,5 @@
 # Yerel admin paneli — mesajlar kişisel veri içerdiği için repoya girmez
 admin/
+
+# Firebase CLI önbelleği
+.firebase/
