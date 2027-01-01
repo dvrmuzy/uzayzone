@@ -10,6 +10,7 @@ Altısı arkadaşınla uzaktan oynanabiliyor: bir oda kodu paylaşıyorsun, kar�
 
 | | Oyun | Tür |
 |---|---|---|
+| ☄️ | [Kara Nova](kara-nova/) | 3D Aksiyon / Uzay Savaşı ve Keşif |
 | 🏍️ | [Neon Tron](neon-tron/) | 2 Kişilik / Aksiyon 🌐 |
 | 🤼 | [Uzay Sumo](uzay-sumo/) | 2 Kişilik / Aksiyon 🌐 |
 | 🎯 | [Tank Savaşı](tank-savasi/) | 2 Kişilik / Aksiyon 🌐 |

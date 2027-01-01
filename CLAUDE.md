@@ -88,6 +88,16 @@ Tarayıcı eklentisi olmadan 3B oyunu doğrulamak için iki Node script'i var (i
 - `node blender/oyna-test.mjs` — oyunu **baştan sona otomatik oynar** (4 vida, 12 parça temizle+tak, macun, 3 kablo, çalıştır) ve konsol hatalarını toplar. ~15 dk sürer: headless WebGL swiftshader ~1 fps, animasyonlar kare sayısına bağlı olduğu için yavaş akar.
 - `node blender/bak.mjs` — aşamalara atlayıp ekran görüntüsü alır; ışık/doku ayarı yaparken bunu kullan.
 
+## Kara Nova (kara-nova)
+
+Tek dosyada üç mod: `mod` = `savas` (8 dalga) | `kesif` (uzayda Güneş Sistemi) | `yuzey` (astronot). `durum` ise ekranı tutar (`menu`, `oyun`, `tanitim`, `harita`…). Menü arka planı ve sesli tanıtım, oyunun kendisini otomatik pilotla oynatır; ayrı bir sahne yoktur.
+
+- Gök cisimleri `CISIM` tablosundadır: yeni cisim eklemek = bir satır. `z` alanı olan cisme inilir, `tip:'gaz'` olan 15 saniyelik alarmı çalıştırır.
+- Tanıtım metinleri `TUR_SAHNE` tablosundadır; ses cihazın Türkçe konuşma sesidir, yoksa altyazı kalır. `assets/tanitim.mp4` yalnızca menüdeki sessiz önizlemedir.
+- Gölgelendiricilerde `pow()` tabanı negatif olmamalı: oluşan NaN, ışıltı geçişiyle bütün ekranı karartır.
+- **Aynı ekranda 2-4 kişi** (1v1, 2v2, Herkes Tek, Yok Et, Keşfet): her oyuncunun gemisi/kamerası/girdisi `BAG[i]` bağlamıdır; `ac(i)` bunu genel değişkenlere yükler, `sakla(i)` geri yazar, `herBag(fn)` hepsi için çalıştırır, `bagda(i, fn)` tek oyuncuya geçer. Oyuncuya özel yeni bir genel değişken eklersen `sakla`/`ac` listesine de ekle. Çevrimiçi oda **bilerek yok**: site sahibi sunucusuz istedi, `multiplayer.js` eklenmemeli.
+- Keşif modu her 2500 puanda bir `odul()` çağırır; tamamlanan cisimler yeniden puan vermez.
+
 ## Test
 
 Çok oyunculu oyunlar `multiplayer.js`'i, `hesap.js` de Firebase SDK'sını ES modülü olarak yükler; **`file://` ile açmak çalışmaz**, yerel sunucu gerekir (`npx serve` veya benzeri). `file://` ile açıldığında hesap rozeti hiç görünmez ve `UzayHesap` tanımsız kalır — oyun bundan etkilenmemeli. Tek bilgisayarda iki pencereyle test ederken pencereler yan yana ve tamamen görünür olmalı — arka plandaki sekmede Chrome `requestAnimationFrame`'i ~1 fps'e düşürür, bu ağ gecikmesi sanılır.

@@ -71,6 +71,7 @@ const ODUL = {
   'uzay-kacisi':        { coin: 200, esik: 3000 },
   'uzay-yolculugu':     { coin: 200, esik: 2500 },
   'astro-blok':         { coin: 200, esik: 3000 },
+  'kara-nova':          { coin: 200, esik: 2500 },
   'mermi-kesici':       { coin: 250, esik: 600 }
 };
 
